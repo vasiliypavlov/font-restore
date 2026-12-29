@@ -1,0 +1,14 @@
+# Python-зависимости для font_restore_cli.py
+numpy>=1.24.0
+Pillow>=10.0.0
+opencv-python>=4.8.0
+easyocr>=1.7.0
+matplotlib>=3.7.0
+
+# Системные пакеты (устанавливаются через пакетный менеджер ОС, не через pip):
+#   Ubuntu / Debian:
+#     sudo apt update && sudo apt install -y python3-fontforge potrace
+#   macOS (Homebrew):
+#     brew install fontforge potrace
+#   Windows:
+#     Установите FontForge (с Python) и potrace, добавив их в PATH.
