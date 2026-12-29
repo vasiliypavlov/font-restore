@@ -1,0 +1,16 @@
+# Python-зависимости для font_restore_cli.py
+# Работает в ОДНОМ стандартном процессе Python (Windows MSVC, Linux, macOS) — FontForge НЕ нужен!
+numpy>=1.24.0
+Pillow>=10.0.0
+fonttools>=4.46.0
+opencv-python>=4.8.0
+easyocr>=1.7.0
+matplotlib>=3.7.0
+
+# Единственная внешняя утилита — potrace (нужна для трассировки растра в SVG):
+#   Windows:
+#     Скачайте potrace для Windows (https://potrace.sourceforge.net/) и добавьте папку с potrace.exe в PATH.
+#   Ubuntu / Debian:
+#     sudo apt update && sudo apt install -y potrace
+#   macOS (Homebrew):
+#     brew install potrace
