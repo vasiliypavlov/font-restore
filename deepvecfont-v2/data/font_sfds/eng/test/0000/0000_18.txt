@@ -1,0 +1,9 @@
+uni0053
+char: S
+width: 771
+vwidth: 1000
+ascent: 800
+descent: 200
+bbox: 30.95 0.0 741.62 700.14
+lsb: 30
+rsb: 29.38
