@@ -21,7 +21,7 @@ class SVGDataset(data.Dataset):
         self.font_paths = []
         self.dir_path = os.path.join(root_path, lang, self.mode)
         for root, dirs, files in os.walk(self.dir_path):
-            depth = root.count('/') - self.dir_path.count('/')
+            depth = root.replace('\\', '/').rstrip('/').count('/') - self.dir_path.replace('\\', '/').rstrip('/').count('/')
             if depth == 0:
                 for dir_name in dirs:
                     self.font_paths.append(os.path.join(self.dir_path, dir_name))
@@ -34,11 +34,14 @@ class SVGDataset(data.Dataset):
         item = {}
         item['class'] = torch.LongTensor(np.load(os.path.join(font_path, 'class.npy')))
         item['seq_len'] = torch.LongTensor(np.load(os.path.join(font_path, 'seq_len.npy')))
+        
         item['sequence'] = torch.FloatTensor(np.load(os.path.join(font_path, 'sequence_relaxed.npy'))).view(self.char_num, self.max_seq_len, self.dim_seq)
         item['pts_aux'] = torch.FloatTensor(np.load(os.path.join(font_path, 'pts_aux.npy')))
         item['rendered'] = torch.FloatTensor(np.load(os.path.join(font_path, 'rendered_' + str(self.img_size) + '.npy'))).view(self.char_num, self.img_size, self.img_size) / 255.
         item['rendered'] = self.trans(item['rendered'])
-        item['font_id'] = torch.FloatTensor(np.load(os.path.join(font_path, 'font_id.npy')).astype(np.float32))
+        # item['font_id'] = torch.FloatTensor(np.load(os.path.join(font_path, 'font_id.npy')).astype(np.float32))
+        item['font_id'] = torch.FloatTensor([float(index)])
+
         return item
 
     def __len__(self):
@@ -49,7 +52,7 @@ def get_loader(root_path, img_size, lang, char_num, max_seq_len, dim_seq, batch_
     SetRange = T.Lambda(lambda X: 1. - X )  # convert [0, 1] -> [0, 1]
     transform = T.Compose([SetRange])
     dataset = SVGDataset(root_path, img_size, lang, char_num, max_seq_len, dim_seq, transform, mode)
-    dataloader = data.DataLoader(dataset, batch_size, shuffle=(mode == 'train'), num_workers=batch_size)
+    dataloader = data.DataLoader(dataset, batch_size, shuffle=(mode == 'train'), num_workers=0)
     return dataloader
 
 if __name__ == '__main__':

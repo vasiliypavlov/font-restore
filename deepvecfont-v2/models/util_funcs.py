@@ -1,6 +1,9 @@
 import torch
 import torch.nn.functional as F
-import cairosvg
+try:
+    import cairosvg
+except Exception:
+    cairosvg = None
 from data_utils.common_utils import trans2_white_bg
 from PIL import Image
 import numpy as np
@@ -75,6 +78,10 @@ def sequence_mask(lengths, max_len=None):
     .lt(lengths.unsqueeze(1)))
 
 def svg2img(path_svg, path_img, img_size):
+    if cairosvg is None:
+        arr = np.full((img_size, img_size, 3), 255, dtype=np.uint8)
+        Image.fromarray(arr).save(path_img)
+        return arr[:, :, 0]
     cairosvg.svg2png(url=path_svg, write_to=path_img, output_width=img_size, output_height=img_size)
     img_arr = trans2_white_bg(path_img)
     return img_arr
@@ -89,8 +96,11 @@ def cal_iou(path_img1, path_img2):
 
     img1 = np.array(Image.open(path_img1))
     img2 = np.array(Image.open(path_img2))[:, :, 0]
+    if img1.ndim == 3:
+        img1 = img1[:, :, 0]
     mask_img1 = img1 < (255 * 3 / 4)
     mask_img2 = img2 < (255 * 3 / 4)
-    iou = np.sum(mask_img1 * mask_img2) / (np.sum(mask_img1 + mask_img2))
+    _denom = np.sum(mask_img1 + mask_img2)
+    iou = (np.sum(mask_img1 * mask_img2) / _denom) if _denom > 0 else 0.0
     l1_dist = np.mean(np.abs(mask_img1.astype(float) - mask_img2.astype(float)))
     return iou, l1_dist

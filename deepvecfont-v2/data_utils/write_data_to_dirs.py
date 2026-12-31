@@ -14,7 +14,8 @@ def exist_empty_imgs(imgs_array, num_chars):
     return False
 
 def create_db(opts, output_path, log_path):
-    charset = open(f"../data/char_set/{opts.language}.txt", 'r').read()
+    with open(f"../data/char_set/{opts.language}.txt", 'r', encoding='utf-8') as f:
+        charset = f.read().strip()
     print("Process sfd to npy files in dirs....")
     sdf_path = os.path.join(opts.sfd_path, opts.language, opts.split)
     all_font_ids = sorted(os.listdir(sdf_path))
@@ -115,19 +116,15 @@ def create_db(opts, output_path, log_path):
                 np.save(os.path.join(output_path, '{num:0{width}}'.format(num=i, width=num_fonts_w), 'font_id.npy'), np.array(binaryfp))
                 np.save(os.path.join(output_path, '{num:0{width}}'.format(num=i, width=num_fonts_w), 'rendered_' + str(opts.img_size) + '.npy'), rendered)
 
-    processes = [mp.Process(target=process, args=[pid]) for pid in range(num_processes)]
-
-    for p in processes:
-        p.start()
-    for p in processes:
-        p.join()
+    process(0)
 
     print("Finished processing all sfd files, logs (invalid glyphs and paths) are saved to", log_path)
 
 
 def cal_mean_stddev(opts, output_path):
     print("Calculating all glyphs' mean stddev ....")
-    charset = open(f"../data/char_set/{opts.language}.txt", 'r').read()
+    with open(f"../data/char_set/{opts.language}.txt", 'r', encoding='utf-8') as f:
+        charset = f.read().strip()
     font_paths = []
     for root, dirs, files in os.walk(output_path):
         for dir_name in dirs:
@@ -137,8 +134,8 @@ def cal_mean_stddev(opts, output_path):
     num_processes = 1
     fonts_per_process = num_fonts // num_processes + 1
     num_chars = len(charset) 
-    manager = mp.Manager()
-    return_dict = manager.dict()
+    manager = None
+    return_dict = {}
     main_stddev_accum = svg_utils.MeanStddev()
 
     def process(process_id, return_dict):
@@ -154,12 +151,8 @@ def cal_mean_stddev(opts, output_path):
                 cur_font_char['sequence'] = np.load(os.path.join(cur_font_path, 'sequence.npy')).tolist()[charid]
                 cur_sum_count = mean_stddev_accum.add_input(cur_sum_count, cur_font_char)
         return_dict[process_id] = cur_sum_count
-    processes = [mp.Process(target=process, args=[pid, return_dict]) for pid in range(num_processes)]
+    process(0, return_dict)
 
-    for p in processes:
-        p.start()
-    for p in processes:
-        p.join()
 
     merged_sum_count = main_stddev_accum.merge_accumulators(return_dict.values())
     output = main_stddev_accum.extract_output(merged_sum_count)
@@ -178,7 +171,7 @@ def cal_mean_stddev(opts, output_path):
 
 def main():
     parser = argparse.ArgumentParser(description="LMDB creation")
-    parser.add_argument("--language", type=str, default='eng', choices=['eng', 'chn'])
+    parser.add_argument("--language", type=str, default='eng', choices=['eng', 'chn', 'rus'])
     parser.add_argument("--ttf_path", type=str, default='../data/font_ttfs')
     parser.add_argument('--sfd_path', type=str, default='../data/font_sfds')
     parser.add_argument("--output_path", type=str, default='../data/vecfont_dataset_/', help="Path to write the database to")
@@ -206,6 +199,7 @@ def main():
     if opts.phase <= 2 and opts.split == 'train':
         cal_mean_stddev(opts, output_path)
 
-    
+
+
 if __name__ == "__main__":
     main()

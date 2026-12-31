@@ -1,83 +1,82 @@
 import fontforge  # noqa
 import os
-import multiprocessing as mp
+import shutil
 import argparse
 
-# conda deactivate
-# apt install python3-fontforge
-
 def convert_mp(opts):
-    """Useing multiprocessing to convert all fonts to sfd files"""
-    charset = open(f"../data/char_set/{opts.language}.txt", 'r').read()
+    """Convert all fonts to sfd files (single-process safe for Windows ffpython)"""
+    with open(f"../data/char_set/{opts.language}.txt", 'r', encoding='utf-8') as f:
+        charset = f.read().strip()
+        
     charset_lenw = len(str(len(charset)))
-    fonts_file_path = os.path.join(opts.ttf_path, opts.language) # opts.ttf_path,opts.language, 
+    fonts_file_path = os.path.join(opts.ttf_path, opts.language)
     sfd_path = os.path.join(opts.sfd_path, opts.language)
+    
+    ttf_fnames = []
     for root, dirs, files in os.walk(os.path.join(fonts_file_path, opts.split)):
-        ttf_fnames = files
+        ttf_fnames = [f for f in files if f.lower().endswith(('.ttf', '.otf'))]
+        break
     
     font_num = len(ttf_fnames)
-    process_num = 1
-    font_num_per_process = font_num // process_num + 1
+    print(f"[{opts.split}] Найдено шрифтов: {font_num}")
 
-    def process(process_id, font_num_p_process):
-        for i in range(process_id * font_num_p_process, (process_id + 1) * font_num_p_process):
-            if i >= font_num:
-                break
-            
-            font_id = ttf_fnames[i].split('.')[0]
-            split = opts.split
-            font_name = ttf_fnames[i]
-            
-            font_file_path = os.path.join(fonts_file_path, split, font_name)
-            try:
-                cur_font = fontforge.open(font_file_path)
-            except Exception as e:
-                print('Cannot open ', font_name)
-                print(e)
-                continue
+    for i in range(font_num):
+        font_id = os.path.splitext(ttf_fnames[i])[0]
+        split = opts.split
+        font_name = ttf_fnames[i]
+        
+        font_file_path = os.path.join(fonts_file_path, split, font_name)
+        try:
+            cur_font = fontforge.open(font_file_path)
+        except Exception as e:
+            print(f"[{i+1}/{font_num}] Cannot open {font_name}: {e}")
+            continue
 
-            target_dir = os.path.join(sfd_path, split, "{}".format(font_id))
-            if not os.path.exists(target_dir):
-                os.makedirs(target_dir)
-
-            for char_id, char in enumerate(charset):
-                char_description = open(os.path.join(target_dir, '{}_{num:0{width}}.txt'.format(font_id, num=char_id, width=charset_lenw)), 'w')
-
-                if opts.language == 'chn':
-                    char = 'uni' + char.encode("unicode_escape")[2:].decode("utf-8")
-                
-                cur_font.selection.select(char)
-                cur_font.copy()
-
-                new_font_for_char = fontforge.font()
-                char = 'A'
-                new_font_for_char.selection.select(char)
-                new_font_for_char.paste()
-                new_font_for_char.fontname = "{}_".format(font_id) + font_name
-
-                new_font_for_char.save(os.path.join(target_dir, '{}_{num:0{width}}.sfd'.format(font_id, num=char_id, width=charset_lenw)))
-
-                char_description.write(str(ord(char)) + '\n')
-                char_description.write(str(new_font_for_char[char].width) + '\n')
-                char_description.write(str(new_font_for_char[char].vwidth) + '\n')
-                char_description.write('{num:0{width}}'.format(num=char_id, width=charset_lenw) + '\n')
-                char_description.write('{}'.format(font_id))
-
-                char_description.close()
-
+        missing_chars = [c for c in charset if ord(c) not in cur_font]
+        if missing_chars:
+            print(f"[{i+1}/{font_num}] Skipping {font_name}: missing {len(missing_chars)} glyphs")
             cur_font.close()
+            continue
 
-    processes = [mp.Process(target=process, args=(pid, font_num_per_process)) for pid in range(process_num)]
+        target_dir = os.path.join(sfd_path, split, "{}".format(font_id))
+        if not os.path.exists(target_dir):
+            os.makedirs(target_dir)
 
-    for p in processes:
-        p.start()
-    for p in processes:
-        p.join()
+        try:
+            for char_id, char in enumerate(charset):
+                desc_path = os.path.join(target_dir, '{}_{num:0{width}}.txt'.format(font_id, num=char_id, width=charset_lenw))
+                with open(desc_path, 'w', encoding='utf-8') as char_description:
+                    if opts.language in ['chn', 'rus']:
+                        cur_font.selection.select(ord(char))
+                    else:
+                        cur_font.selection.select(char)
+                        
+                    cur_font.copy()
 
+                    new_font_for_char = fontforge.font()
+                    target_slot = 'A'
+                    new_font_for_char.selection.select(target_slot)
+                    new_font_for_char.paste()
+                    new_font_for_char.fontname = "{}_".format(font_id) + font_name
+
+                    new_font_for_char.save(os.path.join(target_dir, '{}_{num:0{width}}.sfd'.format(font_id, num=char_id, width=charset_lenw)))
+
+                    char_description.write(str(ord(target_slot)) + '\n')
+                    char_description.write(str(new_font_for_char[target_slot].width) + '\n')
+                    char_description.write(str(new_font_for_char[target_slot].vwidth) + '\n')
+                    char_description.write('{num:0{width}}'.format(num=char_id, width=charset_lenw) + '\n')
+                    char_description.write('{}'.format(font_id))
+                    new_font_for_char.close()
+            print(f"[{i+1}/{font_num}] OK: {font_name}")
+        except Exception as e:
+            print(f"[{i+1}/{font_num}] Error processing {font_name}: {e}")
+            shutil.rmtree(target_dir, ignore_errors=True)
+
+        cur_font.close()
 
 def main():
     parser = argparse.ArgumentParser(description="Convert ttf fonts to sfd fonts")
-    parser.add_argument("--language", type=str, default='eng', choices=['eng', 'chn'])
+    parser.add_argument("--language", type=str, default='eng', choices=['eng', 'chn', 'rus'])
     parser.add_argument("--ttf_path", type=str, default='../data/font_ttfs')
     parser.add_argument('--sfd_path', type=str, default='../data/font_sfds')
     parser.add_argument('--split', type=str, default='train')

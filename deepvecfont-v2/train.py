@@ -39,6 +39,27 @@ def train_main_model(opts):
         model_main = torch.nn.DataParallel(model_main)
     
     model_main.cuda()
+
+    # --- ЗАГРУЗКА ПРЕДОБУЧЕННОГО ЧЕКПОИНТА (FINE-TUNING) ---
+    if opts.ckpt_path and os.path.exists(opts.ckpt_path):
+        print(f"Loading pretrained checkpoint from: {opts.ckpt_path}")
+        checkpoint = torch.load(opts.ckpt_path, map_location='cuda')
+        pretrained_dict = checkpoint['model'] if 'model' in checkpoint else checkpoint
+        model_dict = model_main.state_dict()
+
+        # Фильтруем слои, у которых размерность не совпадает (например, char embeddings 52 -> 66)
+        filtered_dict = {}
+        skipped_keys = []
+        for k, v in pretrained_dict.items():
+            if k in model_dict and v.shape == model_dict[k].shape:
+                filtered_dict[k] = v
+            else:
+                skipped_keys.append((k, v.shape if k in model_dict else 'missing'))
+
+        model_dict.update(filtered_dict)
+        model_main.load_state_dict(model_dict)
+        print(f"Loaded {len(filtered_dict)}/{len(model_dict)} layers. Skipped mismatched layers: {skipped_keys}")
+
     
     parameters_all = [{"params": model_main.img_encoder.parameters()}, {"params": model_main.img_decoder.parameters()},
                         {"params": model_main.modality_fusion.parameters()}, {"params": model_main.transformer_main.parameters()},
@@ -133,7 +154,7 @@ def train_main_model(opts):
 
                     logfile_val.write(val_msg + "\n")
                     print(val_msg)
-        
+                model_main.train()  # <-- Возвращаем модель в режим обучения после валидации
 
         scheduler.step()
 
@@ -142,6 +163,15 @@ def train_main_model(opts):
                 torch.save({'model':model_main.module.state_dict(), 'opt':optimizer.state_dict(), 'n_epoch':epoch, 'n_iter':batches_done}, f'{dir_ckpt}/{epoch}_{batches_done}.ckpt')
             else:
                 torch.save({'model':model_main.state_dict(), 'opt':optimizer.state_dict(), 'n_epoch':epoch, 'n_iter':batches_done}, f'{dir_ckpt}/{epoch}_{batches_done}.ckpt')
+
+    # --- ДОБАВИТЬ ЭТОТ БЛОК: принудительное сохранение финального чекпоинта ---
+    final_epoch = opts.n_epochs
+    if opts.multi_gpu:
+        torch.save({'model': model_main.module.state_dict(), 'n_epoch': final_epoch, 'n_iter': batches_done}, f'{dir_ckpt}/{final_epoch}_{batches_done}.ckpt')
+    else:
+        torch.save({'model': model_main.state_dict(), 'n_epoch': final_epoch, 'n_iter': batches_done}, f'{dir_ckpt}/{final_epoch}_{batches_done}.ckpt')
+    print(f"Saved final checkpoint: {dir_ckpt}/{final_epoch}_{batches_done}.ckpt")
+    # -----------------------------------------------------------------------
 
     logfile_train.close()
     logfile_val.close()

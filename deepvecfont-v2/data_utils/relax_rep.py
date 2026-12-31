@@ -113,19 +113,15 @@ def relax_rep(opts):
             pts_aux = cal_aux_bezier_pts(ret, opts)
             np.save(os.path.join(font_dir, 'pts_aux.npy'), pts_aux)
 
-    processes = [mp.Process(target=process, args=[pid]) for pid in range(num_processes)]
+    process(0)
 
-    for p in processes:
-        p.start()
-    for p in processes:
-        p.join()
     
 def main():
     parser = argparse.ArgumentParser(description="relax representation")
-    parser.add_argument("--language", type=str, default='eng', choices=['eng', 'chn'])
+    parser.add_argument("--language", type=str, default='eng', choices=['eng', 'chn', 'rus'])
     parser.add_argument("--output_path", type=str, default='../data/vecfont_dataset_/', help="Path to write the database to")
     parser.add_argument('--max_len', type=int, default=51, help="by default, 51 for english and 71 for chinese")
-    parser.add_argument('--n_chars', type=int, default=52)
+    parser.add_argument('--n_chars', type=int, default=66)
     parser.add_argument("--split", type=str, default='train')
     opts = parser.parse_args()
     relax_rep(opts)

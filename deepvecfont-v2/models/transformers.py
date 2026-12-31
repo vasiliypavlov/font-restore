@@ -164,7 +164,7 @@ class SVGEmbedding(nn.Module):
     def forward(self, commands, args, groups=None):
         
         S, GN,_ = commands.shape 
-        src = self.command_embed(commands.long()).squeeze() + \
+        src = self.command_embed(commands.long()).squeeze(2) + \
             self.embed_fcn(self.arg_embed((args).long()).view(S, GN, -1)) # shift due to -1 PAD_VAL
 
         src = self.pos_encoding(src)
@@ -195,7 +195,7 @@ class Transformer_decoder(nn.Module):
         self.decoder_norm = nn.LayerNorm(512)
         self.decoder_layers_parallel = clones(DecoderLayer(512, c(attn), c(attn), c(ff), dropout=0.0), 1)
         self.decoder_norm_parallel = nn.LayerNorm(512)
-        self.cls_embedding = nn.Embedding(52,512)
+        self.cls_embedding = nn.Embedding(opts.char_num, 512)
         self.cls_token = nn.Parameter(torch.zeros(1, 1, 512))
 
     def forward(self, x, memory, trg_char, src_mask=None, tgt_mask=None):
@@ -207,7 +207,7 @@ class Transformer_decoder(nn.Module):
         trg_char = trg_char.long()
         trg_char = self.cls_embedding(trg_char)
         x[:, 0:1, :] = trg_char 
-        tgt_mask = tgt_mask.squeeze()
+        tgt_mask = tgt_mask.squeeze(1)
         for layer in self.decoder_layers:
             x,attn = layer(x, memory, src_mask, tgt_mask) 
         out = self.decoder_norm(x)
@@ -472,6 +472,7 @@ class Transformer(nn.Module):
                                        [1, 1, 0., 0., 0., 0., 1., 1.],
                                        [1, 1, 1., 1., 1., 1., 1., 1.]]).to(cmd_logits.device)  
         
+        trg_seqlen = trg_seqlen.view(-1)  # <-- ДОБАВИТЬ ЭТУ СТРОКУ
         tgt_commands = trg_seq[:,:,:1].transpose(0,1)
         tgt_args = trg_seq[:,:,1:].transpose(0,1)
         
@@ -615,8 +616,8 @@ def attention(query, key, value, mask=None, trg_tri_mask=None,dropout=None, posr
     if mask is not None:
         try:
             scores = scores.masked_fill(mask == 0, -1e9) # note mask: b,1,501,501  scores: b, head, 501,501
-        except:
-            pdb.set_trace()
+        except Exception:
+            raise
 
     if trg_tri_mask is not None:
         scores = scores.masked_fill(trg_tri_mask == 0, -1e9) 

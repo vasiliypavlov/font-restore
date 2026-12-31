@@ -1,3 +1,4 @@
+import os
 from .image_encoder import ImageEncoder
 from .image_decoder import ImageDecoder
 from .modality_fusion import ModalityFusion
@@ -120,12 +121,12 @@ class ModelMain(nn.Module):
             
             sampled_svg_parralel = torch.cat((update_command, update_args),-1).transpose(0,1)
 
-            commands1 = F.one_hot(sampled_svg[:,:,:1].long(), 4).squeeze().transpose(0, 1)
+            commands1 = F.one_hot(sampled_svg[:,:,:1].long(), 4).squeeze(2).transpose(0, 1)
             args1 = denumericalize(sampled_svg[:,:,1:]).transpose(0,1)
             sampled_svg_1 = torch.cat([commands1.cpu().detach(),args1[:, :, 2:].cpu().detach()],dim =-1)
             
             
-            commands2 = F.one_hot(sampled_svg_parralel[:, :, :1].long(), 4).squeeze().transpose(0, 1)
+            commands2 = F.one_hot(sampled_svg_parralel[:, :, :1].long(), 4).squeeze(2).transpose(0, 1)
             args2 = denumericalize(sampled_svg_parralel[:, :, 1:]).transpose(0,1)
             sampled_svg_2 = torch.cat([commands2.cpu().detach(),args2[:, :, 2:].cpu().detach()], dim =-1)
 
@@ -156,17 +157,19 @@ class ModelMain(nn.Module):
             ref_ids = self.opts.ref_char_ids.split(',')
             ref_ids = list(map(int, ref_ids))
             assert len(ref_ids) == self.opts.ref_nshot
-            ref_cls = torch.tensor(ref_ids).cuda().unsqueeze(0).expand(self.opts.char_num, -1)
+            _dvf_tids_env = os.environ.get('DVF2_TARGET_CHAR_IDS', '').strip()
+            _dvf_tids = [int(x) for x in _dvf_tids_env.split(',') if x.strip() != ''] if _dvf_tids_env else list(range(self.opts.char_num))
+            _n_trg = len(_dvf_tids)
+            ref_cls = torch.tensor(ref_ids, device=input_image.device).unsqueeze(0).expand(_n_trg, -1)
         
         if mode in {'train', 'val'}:
             trg_cls = torch.randint(0, self.opts.char_num, (input_image.size(0), 1)).cuda()
         else:
-            trg_cls = torch.arange(0, self.opts.char_num).cuda()
-            trg_cls = trg_cls.view(self.opts.char_num, 1)
-            input_image = input_image.expand(self.opts.char_num, -1, -1, -1)
-            input_sequence = input_sequence.expand(self.opts.char_num, -1, -1, -1)
-            input_pts_aux = input_pts_aux.expand(self.opts.char_num, -1, -1, -1)
-            input_seqlen = input_seqlen.expand(self.opts.char_num, -1, -1)
+            trg_cls = torch.tensor(_dvf_tids, device=input_image.device).view(_n_trg, 1)
+            input_image = input_image.expand(_n_trg, -1, -1, -1)
+            input_sequence = input_sequence.expand(_n_trg, -1, -1, -1)
+            input_pts_aux = input_pts_aux.expand(_n_trg, -1, -1, -1)
+            input_seqlen = input_seqlen.expand(_n_trg, -1, -1)
 
         ref_img = util_funcs.select_imgs(input_image, ref_cls, self.opts)
         # select a target glyph image
@@ -195,6 +198,6 @@ class ModelMain(nn.Module):
             ref_pad_mask[i,:ref_seqlen_cat[i]] = 1
         ref_pad_mask = ref_pad_mask.cuda().float().unsqueeze(1)
         trg_seqlen = util_funcs.select_seqlens(input_seqlen, trg_cls, self.opts)
-        trg_seqlen = trg_seqlen.squeeze()
+        trg_seqlen = trg_seqlen.squeeze(-1)
 
         return [ref_img, trg_img], [ref_seq, ref_seq_cat, ref_pad_mask, trg_seq, trg_seq_gt, trg_seq_shifted, trg_pts_aux], [trg_char_onehot, trg_cls, trg_seqlen]

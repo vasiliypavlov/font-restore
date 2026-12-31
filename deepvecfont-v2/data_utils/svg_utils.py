@@ -62,10 +62,17 @@ def _map_uni_to_alphanum(uni):
 
 
 def _map_uni_to_alpha(uni):
-    """Maps [A-Z a-z] to numbers 0-52."""
+    """Maps [A-Z a-z] to 0-51, and Cyrillic to 0-65."""
     if 65 <= uni <= 90:
         return uni - 65
-    return uni - 97 + 26
+    elif 97 <= uni <= 122:
+        return uni - 97 + 26
+    # Поддержка кириллицы (А-Я, Ё, а-я, ё)
+    cyr_alphabet = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя"
+    ch = chr(uni)
+    if ch in cyr_alphabet:
+        return cyr_alphabet.index(ch)
+    return 0
 
 
 ############# UTILS FOR CONVERTING SFD/SPLINESETS TO SVG PATHS ################
@@ -910,8 +917,9 @@ def is_valid_glyph(g):
     is_09 = 48 <= g['uni'] <= 57
     is_capital_az = 65 <= g['uni'] <= 90
     is_az = 97 <= g['uni'] <= 122
+    is_cyrillic = 1024 <= g['uni'] <= 1279
     is_valid_dims = g['width'] != 0 and g['vwidth'] != 0
-    return (is_09 or is_capital_az or is_az) and is_valid_dims
+    return (is_09 or is_capital_az or is_az or is_cyrillic) and is_valid_dims
 
 
 def is_valid_path(pathunibfp):

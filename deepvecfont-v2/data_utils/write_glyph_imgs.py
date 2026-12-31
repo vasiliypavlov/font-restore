@@ -17,13 +17,16 @@ def get_bbox(img):
     return width, height
 
 def write_glyph_imgs_mp(opts):
-    """Useing multiprocessing to render glyph images"""
-    charset = open(f"../data/char_set/{opts.language}.txt", 'r').read()
+    """Using multiprocessing to render glyph images"""
+    with open(f"../data/char_set/{opts.language}.txt", 'r', encoding='utf-8') as f:
+        charset = f.read().strip()
+
     fonts_file_path = os.path.join(opts.ttf_path, opts.language)
     sfd_path = os.path.join(opts.sfd_path, opts.language)
+    ttf_names = []
     for root, dirs, files in os.walk(os.path.join(fonts_file_path, opts.split)):
-        ttf_names = files
-    # ttf_names = ['08343.aspx_id=299524532']
+        ttf_names = [f for f in files if f.lower().endswith(('.ttf', '.otf'))]
+        break
     ttf_names.sort()
     font_num = len(ttf_names)
     charset_lenw = len(str(len(charset)))
@@ -35,7 +38,7 @@ def write_glyph_imgs_mp(opts):
             if i >= font_num:
                 break
 
-            fontname = ttf_names[i].split('.')[0]
+            fontname = os.path.splitext(ttf_names[i])[0]
             print(fontname)
 
             if not os.path.exists(os.path.join(sfd_path, opts.split, fontname)):
@@ -45,8 +48,8 @@ def write_glyph_imgs_mp(opts):
 
             try:
                 font = ImageFont.truetype(ttf_file_path, opts.img_size, encoding="unic")
-            except:
-                print('cant open ' + fontname)
+            except Exception as e:
+                print('cant open ' + fontname, e)
                 continue
                              
             fontimgs_array = np.zeros((len(charset), opts.img_size, opts.img_size), np.uint8)
@@ -55,18 +58,18 @@ def write_glyph_imgs_mp(opts):
             flag_success = True
             
             for charid in range(len(charset)):
-                # read the meta file
                 txt_fpath = os.path.join(sfd_path, opts.split, fontname, fontname + '_' + '{num:0{width}}'.format(num=charid, width=charset_lenw) + '.txt')
                 try:
-                    txt_lines = open(txt_fpath,'r').read().split('\n')
-                except:
+                    with open(txt_fpath, 'r', encoding='utf-8') as tf:
+                        txt_lines = tf.read().split('\n')
+                except Exception:
                     print('cannot read text file')
                     flag_success = False
                     break
                 if len(txt_lines) < 5: 
                     flag_success = False
-                    break # should be empty file
-                # the offsets are calculated according to the rules in data_utils/svg_utils.py
+                    break
+
                 vbox_w = float(txt_lines[1])
                 vbox_h = float(txt_lines[2])
                 norm = max(int(vbox_w), int(vbox_h))
@@ -85,25 +88,28 @@ def write_glyph_imgs_mp(opts):
                 array[:, :] = 255
                 image = Image.fromarray(array)
                 draw = ImageDraw.Draw(image)
+                
+                # Совместимость с новыми и старыми версиями Pillow
                 try:
-                    font_width, font_height = font.getsize(char)
-                except:
-                    print('cant calculate height and width ' + "%04d"%i + '_' + '{num:0{width}}'.format(num=charid, width=charset_lenw))
+                    if hasattr(font, "getbbox"):
+                        bbox = font.getbbox(char)
+                        font_width, font_height = bbox[2] - bbox[0], bbox[3] - bbox[1]
+                    else:
+                        font_width, font_height = font.getsize(char)
+                except Exception:
+                    print('cant calculate height and width ' + "%04d" % i + '_' + '{num:0{width}}'.format(num=charid, width=charset_lenw))
                     flag_success = False
                     break
                 
                 try:
                     ascent, descent = font.getmetrics()
-                except:
+                except Exception:
                     print('cannot get ascent, descent')
                     flag_success = False
                     break
                 
                 draw_pos_x = add_to_x
-                #if opts.language == 'eng':
                 draw_pos_y = add_to_y + opts.img_size - ascent - int((opts.img_size / 24.0) * (4.0 / 3.0))
-                #else:
-                #    draw_pos_y = add_to_y + opts.img_size - ascent - int((opts.img_size / 24.0) * (10.0 / 3.0))
                 
                 draw.text((draw_pos_x, draw_pos_y), char, (0), font=font)
                 
@@ -112,8 +118,7 @@ def write_glyph_imgs_mp(opts):
 
                 try:
                     char_w, char_h = get_bbox(image)
-                # print(charid, char_w, char_h)
-                except:
+                except Exception:
                     flag_success = False
                     break
                 
@@ -126,16 +131,11 @@ def write_glyph_imgs_mp(opts):
             if flag_success:
                 np.save(os.path.join(sfd_path, opts.split, fontname, 'imgs_' + str(opts.img_size) + '.npy'), fontimgs_array)
 
-    processes = [mp.Process(target=process, args=(pid, font_num_per_process)) for pid in range(process_nums)]
-
-    for p in processes:
-        p.start()
-    for p in processes:
-        p.join()
+    process(0, font_num_per_process)
 
 def main():
     parser = argparse.ArgumentParser(description="Write glyph images")
-    parser.add_argument("--language", type=str, default='eng', choices=['eng', 'chn'])
+    parser.add_argument("--language", type=str, default='eng', choices=['eng', 'chn', 'rus'])
     parser.add_argument("--ttf_path", type=str, default='../data/font_ttfs')
     parser.add_argument('--sfd_path', type=str, default='../data/font_sfds')
     parser.add_argument('--img_size', type=int, default=64)
@@ -143,7 +143,6 @@ def main():
     parser.add_argument('--debug', type=bool, default=False)
     opts = parser.parse_args()
     write_glyph_imgs_mp(opts)
-
 
 if __name__ == "__main__":
     main()

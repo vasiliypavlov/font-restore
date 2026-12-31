@@ -18,14 +18,18 @@ def test_main_model(opts):
 
     model_main = ModelMain(opts)
     path_ckpt = os.path.join('experiments', opts.name_exp, 'checkpoints', opts.name_ckpt)
-    model_main.load_state_dict(torch.load(path_ckpt)['model'])
-    model_main.cuda()
+    _dvf_device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    if not torch.cuda.is_available():
+        torch.Tensor.cuda = lambda self, *a, **kw: self
+        torch.nn.Module.cuda = lambda self, *a, **kw: self
+    model_main.load_state_dict(torch.load(path_ckpt, map_location=_dvf_device)['model'])
+    model_main.to(_dvf_device)
     model_main.eval()
 
     with torch.no_grad():
         
         for test_idx, test_data in enumerate(test_loader):
-            for key in test_data: test_data[key] = test_data[key].cuda()
+            for key in test_data: test_data[key] = test_data[key].to(_dvf_device)
 
             print("testing font %04d ..."%test_idx)
 
@@ -37,6 +41,8 @@ def test_main_model(opts):
                 os.mkdir(os.path.join(dir_save, "svgs_merge"))
             svg_merge_dir = os.path.join(dir_save, "svgs_merge")
 
+            _dvf_tids_env = os.environ.get('DVF2_TARGET_CHAR_IDS', '').strip()
+            _dvf_tids = [int(x) for x in _dvf_tids_env.split(',') if x.strip() != ''] if _dvf_tids_env else list(range(opts.char_num))
             iou_max = np.zeros(opts.char_num)
             idx_best_sample = np.zeros(opts.char_num)
 
@@ -57,18 +63,19 @@ def test_main_model(opts):
                 save_file_merge = os.path.join(dir_save, "imgs", f"merge_{opts.img_size}.png")
                 save_image(img_sample_merge, save_file_merge, nrow=8, normalize=True)    
 
-                for char_idx in range(opts.char_num):
-                    img_gt = (1.0 - img_trg[char_idx,...]).data
+                for _pos_c, char_idx in enumerate(_dvf_tids):
+                    img_gt = (1.0 - img_trg[_pos_c,...]).data
                     save_file_gt = os.path.join(dir_save,"imgs", f"{char_idx:02d}_gt.png")
                     save_image(img_gt, save_file_gt, normalize=True)
 
-                    img_sample = (1.0 - img_output[char_idx,...]).data
+                    img_sample = (1.0 - img_output[_pos_c,...]).data
                     save_file = os.path.join(dir_save,"imgs", f"{char_idx:02d}_{opts.img_size}.png")
                     save_image(img_sample, save_file, normalize=True)
 
                 # write results w/o parallel refinement
                 svg_dec_out = svg_sampled.clone().detach()
-                for i, one_seq in enumerate(svg_dec_out):
+                for _pos_s, one_seq in enumerate(svg_dec_out):
+                    i = _dvf_tids[_pos_s]
                     syn_svg_outfile = os.path.join(os.path.join(dir_save, "svgs_single"), f"syn_{i:02d}_{sample_idx}_wo_refine.svg")
 
                     syn_svg_f_ = open(syn_svg_outfile, 'w')
@@ -86,7 +93,8 @@ def test_main_model(opts):
                 
                 # write results w/ parallel refinement
                 svg_dec_out = sampled_svg_2.clone().detach()
-                for i, one_seq in enumerate(svg_dec_out):
+                for _pos_s, one_seq in enumerate(svg_dec_out):
+                    i = _dvf_tids[_pos_s]
                     syn_svg_outfile = os.path.join(os.path.join(dir_save, "svgs_single"), f"syn_{i:02d}_{sample_idx}_refined.svg")
 
                     syn_svg_f = open(syn_svg_outfile, 'w')
@@ -108,7 +116,7 @@ def test_main_model(opts):
                         iou_max[i] = iou_tmp
                         idx_best_sample[i] = sample_idx
 
-            for i in range(opts.char_num):
+            for i in _dvf_tids:
                 # print(idx_best_sample[i])
                 syn_svg_outfile_best = os.path.join(os.path.join(dir_save, "svgs_single"), f"syn_{i:02d}_{int(idx_best_sample[i])}_refined.svg")
                 syn_svg_merge_f.write(open(syn_svg_outfile_best, 'r').read())
@@ -116,7 +124,7 @@ def test_main_model(opts):
                     syn_svg_merge_f.write('<br>')
 
             svg_target = trg_seq_gt.clone().detach()
-            tgt_commands_onehot = F.one_hot(svg_target[:, :, :1].long(), 4).squeeze()
+            tgt_commands_onehot = F.one_hot(svg_target[:, :, :1].long(), 4).squeeze(2)
             tgt_args_denum = denumericalize(svg_target[:, :, 1:])
             svg_target = torch.cat([tgt_commands_onehot, tgt_args_denum], dim=-1)
 
