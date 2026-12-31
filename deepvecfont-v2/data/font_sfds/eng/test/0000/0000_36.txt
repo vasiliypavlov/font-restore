@@ -1,9 +1,0 @@
-uni006B
-char: k
-width: 930
-vwidth: 1000
-ascent: 800
-descent: 200
-bbox: 33.68 -0.25 903.64 699.75
-lsb: 30
-rsb: 26.36
